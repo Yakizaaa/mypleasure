@@ -666,10 +666,14 @@
   const CLIP_MAX_DURATION = 45; // Loop gently if a full track (>45s) is placed
 
   let ambientAudio = null;
+  let loadedSrc = '';
   let sourceIndex = 0;
   let audioUnavailable = false;
   let isPlaying = false;
   let fadeInterval = null;
+  let userManuallyPaused = false;
+  let autoPlayInFlight = false;
+  let autoPlayArmed = false;
 
   const setAudioUI = (playing, customText = null) => {
     isPlaying = playing;
@@ -694,6 +698,44 @@
     }, 60);
   };
 
+  const ensureAudioElement = () => {
+    if (ambientAudio) return ambientAudio;
+    ambientAudio = new Audio();
+    ambientAudio.loop = true;
+    ambientAudio.preload = 'metadata';
+    ambientAudio.addEventListener('timeupdate', () => {
+      if (
+        ambientAudio &&
+        Number.isFinite(ambientAudio.duration) &&
+        ambientAudio.duration > CLIP_MAX_DURATION &&
+        ambientAudio.currentTime >= CLIP_MAX_DURATION
+      ) {
+        ambientAudio.currentTime = 0;
+      }
+    });
+    return ambientAudio;
+  };
+
+  const prepareAmbientAudio = () => {
+    if (audioUnavailable || sourceIndex >= AUDIO_SOURCES.length) return;
+    const audio = ensureAudioElement();
+    if (!loadedSrc) {
+      loadedSrc = AUDIO_SOURCES[sourceIndex];
+      audio.preload = 'auto';
+      audio.src = loadedSrc;
+    }
+  };
+
+  const AUTOPLAY_EVENTS = ['touchstart', 'touchend', 'pointerdown', 'click', 'keydown', 'wheel', 'scroll'];
+
+  const disarmAutoPlay = () => {
+    if (!autoPlayArmed) return;
+    autoPlayArmed = false;
+    AUTOPLAY_EVENTS.forEach((evtName) => {
+      window.removeEventListener(evtName, handleFirstInteraction, true);
+    });
+  };
+
   const tryPlayAudio = async (showMissingFeedback = false) => {
     if (audioUnavailable) {
       if (showMissingFeedback) {
@@ -708,36 +750,28 @@
     while (sourceIndex < AUDIO_SOURCES.length) {
       const candidateSrc = AUDIO_SOURCES[sourceIndex];
       try {
-        if (!ambientAudio) {
-          ambientAudio = new Audio();
-          ambientAudio.loop = true;
-          ambientAudio.preload = 'none';
-          ambientAudio.addEventListener('timeupdate', () => {
-            if (
-              ambientAudio &&
-              Number.isFinite(ambientAudio.duration) &&
-              ambientAudio.duration > CLIP_MAX_DURATION &&
-              ambientAudio.currentTime >= CLIP_MAX_DURATION
-            ) {
-              ambientAudio.currentTime = 0;
-            }
-          });
+        const audio = ensureAudioElement();
+        if (loadedSrc !== candidateSrc) {
+          loadedSrc = candidateSrc;
+          audio.src = candidateSrc;
         }
 
-        if (!ambientAudio.src.endsWith(candidateSrc)) {
-          ambientAudio.src = candidateSrc;
-        }
-
-        await ambientAudio.play();
-        fadeToVolume(ambientAudio, TARGET_VOLUME);
+        await audio.play();
+        fadeToVolume(audio, TARGET_VOLUME);
         setAudioUI(true);
+        disarmAutoPlay();
         return true;
-      } catch (_err) {
+      } catch (err) {
+        if (err && (err.name === 'NotAllowedError' || err.name === 'AbortError')) {
+          return false;
+        }
         sourceIndex += 1;
+        loadedSrc = '';
       }
     }
 
     audioUnavailable = true;
+    disarmAutoPlay();
     setAudioUI(false, showMissingFeedback ? 'Belum ada file audio' : null);
     if (showMissingFeedback) {
       window.setTimeout(() => {
@@ -747,8 +781,39 @@
     return false;
   };
 
+  async function handleFirstInteraction(event) {
+    if (!isRevealed || isPlaying || userManuallyPaused || audioUnavailable || autoPlayInFlight) {
+      return;
+    }
+    if (
+      event &&
+      event.target &&
+      typeof event.target.closest === 'function' &&
+      event.target.closest('#audioToggle')
+    ) {
+      return;
+    }
+
+    autoPlayInFlight = true;
+    try {
+      await tryPlayAudio(false);
+    } finally {
+      autoPlayInFlight = false;
+    }
+  }
+
+  const armAutoPlayOnInteraction = () => {
+    if (autoPlayArmed || isPlaying || userManuallyPaused || audioUnavailable) return;
+    autoPlayArmed = true;
+    AUTOPLAY_EVENTS.forEach((evtName) => {
+      const options = evtName === 'click' || evtName === 'keydown' ? true : { capture: true, passive: true };
+      window.addEventListener(evtName, handleFirstInteraction, options);
+    });
+  };
+
   window.__tryStartLetterAudio = () => {
     if (!isPlaying && !audioUnavailable) {
+      userManuallyPaused = false;
       tryPlayAudio(false);
     }
   };
@@ -760,14 +825,19 @@
           window.clearInterval(fadeInterval);
           fadeInterval = null;
         }
+        userManuallyPaused = true;
+        disarmAutoPlay();
         ambientAudio.pause();
         setAudioUI(false);
         return;
       }
 
+      userManuallyPaused = false;
       await tryPlayAudio(true);
     });
   }
+
+  armAutoPlayOnInteraction();
 
   /* --------------------------------------------------------------------------
      10. Subtle Floating Particles Canvas
@@ -929,6 +999,7 @@
     if (!isPreloaderActive || !pagePreloader) {
       document.body.classList.remove('is-loading');
       isRevealed = true;
+      prepareAmbientAudio();
       if (lenis) lenis.start();
       if (typeof startAmbientParticles === 'function') startAmbientParticles();
       if (heroTl && heroTl.paused()) heroTl.play();
@@ -998,7 +1069,7 @@
         : Promise.resolve();
 
     const minDisplayPromise = new Promise((resolve) => {
-      window.setTimeout(resolve, prefersReducedMotion ? 120 : 950);
+      window.setTimeout(resolve, prefersReducedMotion ? 120 : 1300);
     });
 
     const safetyTimeoutPromise = new Promise((resolve) => {
@@ -1010,6 +1081,7 @@
       isRevealed = true;
 
       document.body.classList.remove('is-loading');
+      prepareAmbientAudio();
 
       if (lenis) {
         lenis.start();
