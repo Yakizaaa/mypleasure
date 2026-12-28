@@ -14,9 +14,107 @@
     rel="stylesheet" />
 
   <link rel="stylesheet" href="style.css" />
+  <style>
+    body.is-loading {
+      overflow: hidden;
+      height: 100svh;
+    }
+
+    .page-preloader {
+      position: fixed;
+      inset: 0;
+      z-index: 900;
+      display: grid;
+      place-items: center;
+      padding: 1.5rem;
+      background:
+        radial-gradient(circle at 22% 24%, rgba(244, 207, 216, 0.55) 0%, transparent 50%),
+        radial-gradient(circle at 80% 75%, rgba(196, 125, 142, 0.2) 0%, transparent 52%),
+        linear-gradient(155deg, #FDF8F5 0%, #F8F1EA 52%, #FBECEF 100%);
+      color: #2B0C15;
+      opacity: 1;
+      transition: opacity 0.78s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.78s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .page-preloader.is-leaving {
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+    }
+
+    .page-preloader[hidden] {
+      display: none !important;
+    }
+  </style>
 </head>
 
-<body>
+<body class="is-loading">
+  <!-- Initial Luxury Preloader Overlay -->
+  <div class="page-preloader" id="pagePreloader" role="status" aria-live="polite" aria-label="Menyiapkan halaman surat">
+    <div class="preloader-grain" aria-hidden="true"></div>
+    <div class="preloader-glow" aria-hidden="true"></div>
+
+    <div class="preloader-content">
+      <div class="preloader-emblem" aria-hidden="true">
+        <svg class="preloader-ring" viewBox="0 0 96 96" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <circle cx="48" cy="48" r="44" stroke="rgba(196, 125, 142, 0.45)" stroke-width="0.85"
+            stroke-dasharray="3 5" />
+          <circle cx="48" cy="48" r="35" stroke="rgba(100, 34, 53, 0.22)" stroke-width="0.75" />
+        </svg>
+        <svg class="preloader-heart" viewBox="0 0 32 30" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <path
+            d="M16 27.2C16 27.2 3.5 19.3 3.5 10.4C3.5 6.4 6.6 3.5 10.3 3.5C12.8 3.5 14.9 4.9 16 6.9C17.1 4.9 19.2 3.5 21.7 3.5C25.4 3.5 28.5 6.4 28.5 10.4C28.5 19.3 16 27.2 16 27.2Z"
+            stroke="currentColor" stroke-width="1.15" />
+        </svg>
+      </div>
+
+      <p class="preloader-eyebrow">UNTUK SAYANG</p>
+      <p class="preloader-title">Menyiapkan surat untukmu...</p>
+
+      <div class="preloader-progress-wrap" aria-hidden="true">
+        <div class="preloader-progress-track">
+          <div class="preloader-progress-fill" id="preloaderBar"></div>
+        </div>
+        <div class="preloader-meta">
+          <span class="preloader-status" id="preloaderStatus">Merapikan setiap kata</span>
+          <span class="preloader-percent" id="preloaderPercent">0%</span>
+        </div>
+      </div>
+    </div>
+  </div>
+  <script>
+    (function () {
+      var bar = document.getElementById('preloaderBar');
+      var pct = document.getElementById('preloaderPercent');
+      var el = document.getElementById('pagePreloader');
+      var state = (window.__preloaderState = { percent: 0, controlled: false });
+      var timer = window.setInterval(function () {
+        if (state.controlled) {
+          window.clearInterval(timer);
+          return;
+        }
+        if (state.percent < 62) {
+          state.percent = Math.min(62, state.percent + (62 - state.percent) * 0.08 + 0.6);
+          var rounded = Math.round(state.percent);
+          if (bar) bar.style.transform = 'scaleX(' + (state.percent / 100).toFixed(4) + ')';
+          if (pct) pct.textContent = rounded + '%';
+        }
+      }, 60);
+      window.setTimeout(function () {
+        if (!state.controlled && el && !el.hidden) {
+          window.clearInterval(timer);
+          if (bar) bar.style.transform = 'scaleX(1)';
+          if (pct) pct.textContent = '100%';
+          document.body.classList.remove('is-loading');
+          el.classList.add('is-leaving');
+          window.setTimeout(function () {
+            el.hidden = true;
+            el.setAttribute('aria-hidden', 'true');
+          }, 850);
+        }
+      }, 6500);
+    })();
+  </script>
   <!-- Ambient Background System: Moving Gradient, Glowing Orbs, Particles, Minimalist SVG Hearts -->
   <div class="ambient-stage" aria-hidden="true">
     <div class="ambient-gradient"></div>

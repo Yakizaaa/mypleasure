@@ -3,6 +3,9 @@
 
   const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const hasFinePointer = window.matchMedia('(pointer: fine)').matches;
+  const isCompactViewport = window.matchMedia('(max-width: 768px), (pointer: coarse)').matches;
+  const allowBlurEffects = !isCompactViewport;
+  const useSmoothScroll = !prefersReducedMotion && hasFinePointer && !isCompactViewport;
 
   /* --------------------------------------------------------------------------
      1. Text Splitting Utility (Preserves word wrapping across viewports)
@@ -63,6 +66,12 @@
     return targets;
   };
 
+  const pagePreloader = document.getElementById('pagePreloader');
+  const isPreloaderActive = Boolean(pagePreloader && !pagePreloader.hidden && !pagePreloader.classList.contains('is-leaving'));
+  let isRevealed = !isPreloaderActive;
+  let heroTl = null;
+  let startAmbientParticles = null;
+
   /* --------------------------------------------------------------------------
      2. Lenis Smooth Scroll & GSAP ScrollTrigger Setup
      -------------------------------------------------------------------------- */
@@ -73,15 +82,20 @@
 
   if (hasGSAP) {
     window.gsap.registerPlugin(window.ScrollTrigger);
+    window.ScrollTrigger.config({ ignoreMobileResize: true });
   }
 
-  if (hasLenis && !prefersReducedMotion) {
+  if (hasLenis && useSmoothScroll) {
     lenis = new window.Lenis({
       duration: 1.35,
       easing: (t) => Math.min(1, 1.001 - Math.pow(2, -10 * t)),
       smoothWheel: true,
       touchMultiplier: 1.4,
     });
+
+    if (isPreloaderActive) {
+      lenis.stop();
+    }
 
     if (hasGSAP) {
       lenis.on('scroll', window.ScrollTrigger.update);
@@ -179,59 +193,63 @@
 
     const gsap = window.gsap;
     const ScrollTrigger = window.ScrollTrigger;
+    const blurVars = (px) => (allowBlurEffects ? { filter: `blur(${px}px)`, clearProps: 'filter' } : {});
 
-    // 4a. Hero Character-by-Character Entrance
+    // 4a. Hero Character/Word Entrance
     const heroHeading = document.getElementById('hero-heading');
-    const heroChars = splitElementText(heroHeading, 'chars');
+    const heroTargets = splitElementText(heroHeading, isCompactViewport ? 'words' : 'chars');
 
-    const heroTl = gsap.timeline({ defaults: { ease: 'power3.out' } });
-    heroTl
-      .from('.hero-eyebrow', { y: 14, opacity: 0, duration: 0.7 })
-      .from(
-        heroChars,
-        {
-          y: 26,
-          opacity: 0,
-          filter: 'blur(6px)',
-          duration: 0.8,
-          stagger: 0.017,
-          clearProps: 'filter',
-        },
-        '-=0.4'
-      )
-      .from('.hero-subtext', { y: 18, opacity: 0, duration: 0.85 }, '-=0.45')
-      .from('.hero-actions', { y: 16, opacity: 0, duration: 0.8 }, '-=0.55');
-
-    // 4b. Ambient Orbs Parallax
-    document.querySelectorAll('[data-parallax]').forEach((orb) => {
-      const speed = parseFloat(orb.dataset.parallax || '0.12');
-      gsap.to(orb, {
-        yPercent: speed * 140,
-        ease: 'none',
-        scrollTrigger: {
-          trigger: document.body,
-          start: 'top top',
-          end: 'bottom bottom',
-          scrub: 1.2,
-        },
-      });
+    heroTl = gsap.timeline({
+      paused: isPreloaderActive,
+      defaults: { ease: 'power3.out' },
     });
+    heroTl
+      .from('.hero-eyebrow', { y: 12, opacity: 0, duration: isCompactViewport ? 0.55 : 0.7 })
+      .from(
+        heroTargets,
+        {
+          y: isCompactViewport ? 18 : 26,
+          opacity: 0,
+          ...blurVars(6),
+          duration: isCompactViewport ? 0.62 : 0.8,
+          stagger: isCompactViewport ? 0.042 : 0.017,
+        },
+        '-=0.35'
+      )
+      .from('.hero-subtext', { y: 16, opacity: 0, duration: isCompactViewport ? 0.65 : 0.85 }, '-=0.4')
+      .from('.hero-actions', { y: 14, opacity: 0, duration: isCompactViewport ? 0.6 : 0.8 }, '-=0.48');
 
-    // 4c. Story Interlude: Word-by-Word + Blur-to-Clear + Animated Underline
+    // 4b. Ambient Orbs Parallax (Desktop only for 60fps mobile touch scrolling)
+    if (!isCompactViewport) {
+      document.querySelectorAll('[data-parallax]').forEach((orb) => {
+        const speed = parseFloat(orb.dataset.parallax || '0.12');
+        gsap.to(orb, {
+          yPercent: speed * 140,
+          ease: 'none',
+          scrollTrigger: {
+            trigger: document.body,
+            start: 'top top',
+            end: 'bottom bottom',
+            scrub: 1.2,
+          },
+        });
+      });
+    }
+
+    // 4c. Story Interlude: Word-by-Word + Animated Underline
     const storyLead = document.querySelector('.story-statement');
     const storyWords = splitElementText(storyLead, 'words');
     if (storyWords.length) {
       gsap.from(storyWords, {
-        y: 24,
+        y: isCompactViewport ? 16 : 24,
         opacity: 0,
-        filter: 'blur(5px)',
-        duration: 0.85,
-        stagger: 0.045,
+        ...blurVars(5),
+        duration: isCompactViewport ? 0.65 : 0.85,
+        stagger: isCompactViewport ? 0.032 : 0.045,
         ease: 'power3.out',
-        clearProps: 'filter',
         scrollTrigger: {
           trigger: '.story-interlude',
-          start: 'top 78%',
+          start: 'top 80%',
           once: true,
         },
       });
@@ -239,114 +257,116 @@
 
     gsap.from('[data-blur-reveal]', {
       opacity: 0,
-      filter: 'blur(6px)',
+      ...blurVars(6),
       y: 12,
-      duration: 0.9,
+      duration: isCompactViewport ? 0.68 : 0.9,
       ease: 'power2.out',
-      clearProps: 'filter',
       scrollTrigger: {
         trigger: '.story-underline-wrap',
-        start: 'top 84%',
+        start: 'top 86%',
         once: true,
       },
     });
 
     gsap.to('.animated-underline', {
       scaleX: 1,
-      duration: 1.1,
+      duration: isCompactViewport ? 0.8 : 1.1,
       ease: 'power3.out',
       scrollTrigger: {
         trigger: '.story-underline-wrap',
-        start: 'top 84%',
+        start: 'top 86%',
         once: true,
       },
     });
 
     // 4d. Stationery Sheet Gentle Entrance
     gsap.from('.letter-sheet', {
-      y: 36,
-      opacity: 0.65,
-      duration: 1,
+      y: isCompactViewport ? 22 : 36,
+      opacity: 0.72,
+      duration: isCompactViewport ? 0.75 : 1,
       ease: 'power3.out',
       scrollTrigger: {
         trigger: '.letter-paper-wrapper',
-        start: 'top 85%',
+        start: 'top 86%',
         once: true,
       },
     });
 
-    // 4e. Section 1 (Pengakuan): Character Mask Reveal + Staggered Paragraphs
+    // 4e. Section 1 (Pengakuan): Title Reveal + Staggered Paragraphs
     const pengakuanTitle = document.getElementById('pengakuan-heading');
-    const pengakuanChars = splitElementText(pengakuanTitle, 'chars-mask');
-    if (pengakuanChars.length) {
-      gsap.from(pengakuanChars, {
-        yPercent: 115,
+    const pengakuanTargets = splitElementText(
+      pengakuanTitle,
+      isCompactViewport ? 'words' : 'chars-mask'
+    );
+    if (pengakuanTargets.length) {
+      gsap.from(pengakuanTargets, {
+        yPercent: isCompactViewport ? 35 : 115,
         opacity: 0,
-        duration: 0.78,
-        stagger: 0.014,
+        duration: isCompactViewport ? 0.6 : 0.78,
+        stagger: isCompactViewport ? 0.045 : 0.014,
         ease: 'power4.out',
         scrollTrigger: {
           trigger: '.section-confession',
-          start: 'top 76%',
+          start: 'top 80%',
           once: true,
         },
       });
     }
 
     gsap.from('.section-confession .stagger-paragraph', {
-      y: 24,
+      y: isCompactViewport ? 16 : 24,
       opacity: 0,
-      filter: 'blur(4px)',
-      duration: 0.9,
-      stagger: 0.18,
+      ...blurVars(4),
+      duration: isCompactViewport ? 0.65 : 0.9,
+      stagger: 0.14,
       ease: 'power3.out',
-      clearProps: 'filter',
       scrollTrigger: {
         trigger: '.section-confession .prose',
-        start: 'top 80%',
+        start: 'top 82%',
         once: true,
       },
     });
 
-    // 4f. Section 2 (Penyesalan): Luminous Word-by-Word Quote + Parallax Float
+    // 4f. Section 2 (Penyesalan): Luminous Word-by-Word Quote + Desktop Parallax Float
     const quoteEl = document.querySelector('.pull-quote');
     const quoteWords = splitElementText(quoteEl, 'words');
     if (quoteWords.length) {
       gsap.from(quoteWords, {
         opacity: 0.14,
-        y: 14,
-        duration: 0.7,
-        stagger: 0.04,
+        y: isCompactViewport ? 10 : 14,
+        duration: isCompactViewport ? 0.55 : 0.7,
+        stagger: isCompactViewport ? 0.028 : 0.04,
         ease: 'power2.out',
         scrollTrigger: {
           trigger: '.section-validation',
-          start: 'top 76%',
+          start: 'top 80%',
           once: true,
         },
       });
     }
 
-    gsap.to('.pull-quote', {
-      y: -12,
-      ease: 'none',
-      scrollTrigger: {
-        trigger: '.section-validation',
-        start: 'top bottom',
-        end: 'bottom top',
-        scrub: 1,
-      },
-    });
+    if (!isCompactViewport) {
+      gsap.to('.pull-quote', {
+        y: -12,
+        ease: 'none',
+        scrollTrigger: {
+          trigger: '.section-validation',
+          start: 'top bottom',
+          end: 'bottom top',
+          scrub: 1,
+        },
+      });
+    }
 
     gsap.from('.section-validation .blur-paragraph', {
       opacity: 0,
-      filter: 'blur(6px)',
-      y: 18,
-      duration: 0.95,
+      ...blurVars(6),
+      y: 16,
+      duration: isCompactViewport ? 0.7 : 0.95,
       ease: 'power3.out',
-      clearProps: 'filter',
       scrollTrigger: {
         trigger: '.section-validation .prose',
-        start: 'top 84%',
+        start: 'top 85%',
         once: true,
       },
     });
@@ -386,29 +406,28 @@
 
     gsap.from('.section-commitments .section-intro', {
       opacity: 0,
-      y: 16,
-      filter: 'blur(4px)',
-      duration: 0.85,
+      y: 14,
+      ...blurVars(4),
+      duration: isCompactViewport ? 0.65 : 0.85,
       ease: 'power3.out',
-      clearProps: 'filter',
       scrollTrigger: {
         trigger: '.section-commitments .section-intro',
-        start: 'top 84%',
+        start: 'top 85%',
         once: true,
       },
     });
 
     gsap.from('.commitment-card', {
-      y: 34,
+      y: isCompactViewport ? 22 : 34,
       opacity: 0,
-      scale: 0.97,
-      duration: 0.85,
-      stagger: 0.14,
+      scale: isCompactViewport ? 1 : 0.97,
+      duration: isCompactViewport ? 0.65 : 0.85,
+      stagger: isCompactViewport ? 0.1 : 0.14,
       ease: 'power3.out',
       clearProps: 'transform',
       scrollTrigger: {
         trigger: '.commitment-list',
-        start: 'top 82%',
+        start: 'top 84%',
         once: true,
       },
     });
@@ -418,58 +437,61 @@
     const secretWords = splitElementText(secretHeading, 'words');
     if (secretWords.length) {
       gsap.from(secretWords, {
-        y: 22,
+        y: isCompactViewport ? 14 : 22,
         opacity: 0,
-        duration: 0.8,
-        stagger: 0.05,
+        duration: isCompactViewport ? 0.6 : 0.8,
+        stagger: isCompactViewport ? 0.035 : 0.05,
         ease: 'power3.out',
         scrollTrigger: {
           trigger: '.secret-section',
-          start: 'top 78%',
+          start: 'top 80%',
           once: true,
         },
       });
     }
 
     gsap.from('.secret-trigger-wrap', {
-      y: 18,
+      y: 16,
       opacity: 0,
-      duration: 0.8,
+      duration: isCompactViewport ? 0.6 : 0.8,
       ease: 'power3.out',
       scrollTrigger: {
         trigger: '.secret-trigger-wrap',
-        start: 'top 85%',
+        start: 'top 86%',
         once: true,
       },
     });
 
-    // 4i. Section 4 (Kesempatan & Ruang): Character Mask + Closing Actions
+    // 4i. Section 4 (Kesempatan & Ruang): Title Reveal + Closing Actions
     const penutupTitle = document.getElementById('penutup-heading');
-    const penutupChars = splitElementText(penutupTitle, 'chars-mask');
-    if (penutupChars.length) {
-      gsap.from(penutupChars, {
-        yPercent: 115,
+    const penutupTargets = splitElementText(
+      penutupTitle,
+      isCompactViewport ? 'words' : 'chars-mask'
+    );
+    if (penutupTargets.length) {
+      gsap.from(penutupTargets, {
+        yPercent: isCompactViewport ? 35 : 115,
         opacity: 0,
-        duration: 0.78,
-        stagger: 0.013,
+        duration: isCompactViewport ? 0.6 : 0.78,
+        stagger: isCompactViewport ? 0.045 : 0.013,
         ease: 'power4.out',
         scrollTrigger: {
           trigger: '.closing-card',
-          start: 'top 78%',
+          start: 'top 80%',
           once: true,
         },
       });
     }
 
     gsap.from('.closing-card .stagger-paragraph, .closing-actions, .micro-hint', {
-      y: 20,
+      y: 16,
       opacity: 0,
-      duration: 0.85,
-      stagger: 0.14,
+      duration: isCompactViewport ? 0.65 : 0.85,
+      stagger: 0.12,
       ease: 'power3.out',
       scrollTrigger: {
         trigger: '.closing-card',
-        start: 'top 72%',
+        start: 'top 76%',
         once: true,
       },
     });
@@ -479,16 +501,15 @@
     const finalWords = splitElementText(finalHeading, 'words');
     if (finalWords.length) {
       gsap.from(finalWords, {
-        y: 30,
+        y: isCompactViewport ? 18 : 30,
         opacity: 0,
-        filter: 'blur(6px)',
-        duration: 1.05,
-        stagger: 0.065,
+        ...blurVars(6),
+        duration: isCompactViewport ? 0.75 : 1.05,
+        stagger: isCompactViewport ? 0.04 : 0.065,
         ease: 'power3.out',
-        clearProps: 'filter',
         scrollTrigger: {
           trigger: '.final-climax',
-          start: 'top 70%',
+          start: 'top 75%',
           once: true,
         },
       });
@@ -759,9 +780,11 @@
       let height = 0;
       let particles = [];
       let particleRafId = null;
+      let lastFrameTime = 0;
+      const minFrameDelta = isCompactViewport ? 32 : 0;
 
       const createParticles = () => {
-        const count = window.innerWidth < 640 ? 18 : 30;
+        const count = isCompactViewport ? 10 : window.innerWidth < 1024 ? 18 : 30;
         particles = Array.from({ length: count }, () => ({
           x: Math.random() * width,
           y: Math.random() * height,
@@ -774,7 +797,7 @@
       };
 
       const resizeCanvas = () => {
-        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const dpr = isCompactViewport ? 1 : Math.min(window.devicePixelRatio || 1, 2);
         width = window.innerWidth;
         height = window.innerHeight;
         particleCanvas.width = width * dpr;
@@ -783,7 +806,13 @@
         createParticles();
       };
 
-      const drawParticles = () => {
+      const drawParticles = (now = 0) => {
+        if (minFrameDelta && now - lastFrameTime < minFrameDelta) {
+          particleRafId = window.requestAnimationFrame(drawParticles);
+          return;
+        }
+        lastFrameTime = now;
+
         ctx.clearRect(0, 0, width, height);
 
         for (const p of particles) {
@@ -809,15 +838,31 @@
       };
 
       resizeCanvas();
-      drawParticles();
+      startAmbientParticles = () => {
+        if (!particleRafId && !document.hidden) {
+          lastFrameTime = 0;
+          drawParticles(0);
+        }
+      };
 
-      window.addEventListener('resize', resizeCanvas, { passive: true });
+      if (!isPreloaderActive) {
+        startAmbientParticles();
+      }
+
+      window.addEventListener(
+        'resize',
+        () => {
+          if (isCompactViewport && window.innerWidth === width) return;
+          resizeCanvas();
+        },
+        { passive: true }
+      );
       document.addEventListener('visibilitychange', () => {
         if (document.hidden && particleRafId) {
           window.cancelAnimationFrame(particleRafId);
           particleRafId = null;
-        } else if (!document.hidden && !particleRafId) {
-          drawParticles();
+        } else if (!document.hidden && !particleRafId && isRevealed) {
+          startAmbientParticles();
         }
       });
     }
@@ -871,4 +916,185 @@
     };
     animateRing();
   }
+
+  /* --------------------------------------------------------------------------
+     12. Initial Luxury Preloader Controller
+     -------------------------------------------------------------------------- */
+  const initPreloader = () => {
+    const inlineState = window.__preloaderState;
+    if (inlineState) {
+      inlineState.controlled = true;
+    }
+
+    if (!isPreloaderActive || !pagePreloader) {
+      document.body.classList.remove('is-loading');
+      isRevealed = true;
+      if (lenis) lenis.start();
+      if (typeof startAmbientParticles === 'function') startAmbientParticles();
+      if (heroTl && heroTl.paused()) heroTl.play();
+      return;
+    }
+
+    const bar = document.getElementById('preloaderBar');
+    const percentEl = document.getElementById('preloaderPercent');
+    const statusEl = document.getElementById('preloaderStatus');
+
+    let currentPercent = inlineState && Number.isFinite(inlineState.percent)
+      ? Math.max(0, Math.min(85, inlineState.percent))
+      : 0;
+    let isFinishing = false;
+    let progressRafId = null;
+
+    const getStatusLabel = (pct) => {
+      if (pct >= 100) return 'Siap dibaca';
+      if (pct >= 76) return 'Sedikit lagi siap';
+      if (pct >= 38) return 'Menyiapkan suasana';
+      return 'Merapikan setiap kata';
+    };
+
+    const renderProgress = (value) => {
+      const clamped = Math.max(0, Math.min(100, value));
+      const rounded = Math.round(clamped);
+      if (bar) {
+        bar.style.transform = `scaleX(${(clamped / 100).toFixed(4)})`;
+      }
+      if (percentEl) {
+        percentEl.textContent = `${rounded}%`;
+      }
+      if (statusEl) {
+        const nextLabel = getStatusLabel(rounded);
+        if (statusEl.textContent !== nextLabel) {
+          statusEl.textContent = nextLabel;
+        }
+      }
+    };
+
+    renderProgress(currentPercent);
+
+    const tickLoadingProgress = () => {
+      if (isFinishing) return;
+      // Ease gradually toward 88% while fonts, scripts, and layout settle
+      const target = 88;
+      currentPercent += (target - currentPercent) * 0.055 + 0.18;
+      if (currentPercent > target) currentPercent = target;
+      renderProgress(currentPercent);
+      progressRafId = window.requestAnimationFrame(tickLoadingProgress);
+    };
+
+    if (!prefersReducedMotion) {
+      progressRafId = window.requestAnimationFrame(tickLoadingProgress);
+    }
+
+    const windowLoadedPromise =
+      document.readyState === 'complete'
+        ? Promise.resolve()
+        : new Promise((resolve) => {
+            window.addEventListener('load', resolve, { once: true });
+          });
+
+    const fontsReadyPromise =
+      document.fonts && document.fonts.ready
+        ? document.fonts.ready.catch(() => {})
+        : Promise.resolve();
+
+    const minDisplayPromise = new Promise((resolve) => {
+      window.setTimeout(resolve, prefersReducedMotion ? 120 : 950);
+    });
+
+    const safetyTimeoutPromise = new Promise((resolve) => {
+      window.setTimeout(resolve, prefersReducedMotion ? 450 : 4500);
+    });
+
+    const revealExperience = () => {
+      if (isRevealed) return;
+      isRevealed = true;
+
+      document.body.classList.remove('is-loading');
+
+      if (lenis) {
+        lenis.start();
+      }
+
+      if (typeof startAmbientParticles === 'function') {
+        startAmbientParticles();
+      }
+
+      if (hasGSAP && window.ScrollTrigger) {
+        window.ScrollTrigger.refresh();
+      }
+
+      pagePreloader.classList.add('is-leaving');
+
+      window.setTimeout(
+        () => {
+          if (heroTl) {
+            heroTl.play();
+          }
+        },
+        prefersReducedMotion ? 0 : 180
+      );
+
+      let hiddenDone = false;
+      const finalizeHide = () => {
+        if (hiddenDone) return;
+        hiddenDone = true;
+        pagePreloader.hidden = true;
+        pagePreloader.setAttribute('aria-hidden', 'true');
+      };
+
+      pagePreloader.addEventListener(
+        'transitionend',
+        (event) => {
+          if (event.target === pagePreloader && event.propertyName === 'opacity') {
+            finalizeHide();
+          }
+        },
+        { once: true }
+      );
+
+      window.setTimeout(finalizeHide, prefersReducedMotion ? 60 : 950);
+    };
+
+    const completeAndReveal = () => {
+      if (isFinishing) return;
+      isFinishing = true;
+      if (progressRafId) {
+        window.cancelAnimationFrame(progressRafId);
+        progressRafId = null;
+      }
+
+      if (prefersReducedMotion) {
+        renderProgress(100);
+        revealExperience();
+        return;
+      }
+
+      const startValue = currentPercent;
+      const duration = 260;
+      const startTime = performance.now();
+
+      const animateToHundred = (now) => {
+        const elapsed = Math.min(1, (now - startTime) / duration);
+        const eased = 1 - Math.pow(1 - elapsed, 3);
+        const value = startValue + (100 - startValue) * eased;
+        renderProgress(value);
+
+        if (elapsed < 1) {
+          window.requestAnimationFrame(animateToHundred);
+        } else {
+          renderProgress(100);
+          window.setTimeout(revealExperience, 160);
+        }
+      };
+
+      window.requestAnimationFrame(animateToHundred);
+    };
+
+    Promise.race([
+      Promise.all([windowLoadedPromise, fontsReadyPromise, minDisplayPromise]),
+      safetyTimeoutPromise,
+    ]).then(completeAndReveal);
+  };
+
+  initPreloader();
 })();
