@@ -8,27 +8,33 @@
   const useSmoothScroll = !prefersReducedMotion && hasFinePointer && !isCompactViewport;
 
   /* --------------------------------------------------------------------------
-     1. Text Splitting Utility (Preserves word wrapping across viewports)
+     1. Text Splitting Utility (Preserves inline highlight spans & word wrap)
      -------------------------------------------------------------------------- */
-  const splitElementText = (element, mode) => {
-    if (!element || element.dataset.splitted === 'true') return [];
-    const rawText = element.textContent.replace(/\s+/g, ' ').trim();
-    if (!rawText) return [];
+  const appendSplitSegment = (parent, text, mode, targets, isFirstSegment) => {
+    const cleaned = text.replace(/\s+/g, ' ');
+    const leadingSpace = /^\s/.test(cleaned);
+    const trailingSpace = /\s$/.test(cleaned);
+    const trimmed = cleaned.trim();
 
-    element.setAttribute('aria-label', rawText);
-    element.textContent = '';
-    element.dataset.splitted = 'true';
+    if (!trimmed) {
+      if (cleaned.length > 0 && !isFirstSegment) {
+        parent.appendChild(document.createTextNode(' '));
+      }
+      return;
+    }
 
-    const words = rawText.split(' ');
-    const targets = [];
+    if (leadingSpace && !isFirstSegment) {
+      parent.appendChild(document.createTextNode(' '));
+    }
 
+    const words = trimmed.split(' ');
     words.forEach((word, wordIdx) => {
       if (mode === 'words') {
         const wordSpan = document.createElement('span');
         wordSpan.className = 'split-word';
         wordSpan.setAttribute('aria-hidden', 'true');
         wordSpan.textContent = word;
-        element.appendChild(wordSpan);
+        parent.appendChild(wordSpan);
         targets.push(wordSpan);
       } else {
         const wordGroup = document.createElement('span');
@@ -55,11 +61,39 @@
           }
         });
 
-        element.appendChild(wordGroup);
+        parent.appendChild(wordGroup);
       }
 
       if (wordIdx < words.length - 1) {
-        element.appendChild(document.createTextNode(' '));
+        parent.appendChild(document.createTextNode(' '));
+      }
+    });
+
+    if (trailingSpace) {
+      parent.appendChild(document.createTextNode(' '));
+    }
+  };
+
+  const splitElementText = (element, mode) => {
+    if (!element || element.dataset.splitted === 'true') return [];
+    const rawText = element.textContent.replace(/\s+/g, ' ').trim();
+    if (!rawText) return [];
+
+    const childNodes = Array.from(element.childNodes);
+    element.setAttribute('aria-label', rawText);
+    element.textContent = '';
+    element.dataset.splitted = 'true';
+
+    const targets = [];
+
+    childNodes.forEach((node, idx) => {
+      if (node.nodeType === Node.TEXT_NODE) {
+        appendSplitSegment(element, node.textContent || '', mode, targets, idx === 0);
+      } else if (node.nodeType === Node.ELEMENT_NODE) {
+        const clone = node.cloneNode(false);
+        clone.setAttribute('aria-hidden', 'true');
+        appendSplitSegment(clone, node.textContent || '', mode, targets, true);
+        element.appendChild(clone);
       }
     });
 
@@ -67,7 +101,9 @@
   };
 
   const pagePreloader = document.getElementById('pagePreloader');
-  const isPreloaderActive = Boolean(pagePreloader && !pagePreloader.hidden && !pagePreloader.classList.contains('is-leaving'));
+  const isPreloaderActive = Boolean(
+    pagePreloader && !pagePreloader.hidden && !pagePreloader.classList.contains('is-leaving')
+  );
   let isRevealed = !isPreloaderActive;
   let heroTl = null;
   let startAmbientParticles = null;
@@ -119,7 +155,7 @@
     if (lenis) {
       lenis.scrollTo(targetEl, {
         offset,
-        duration: 1.55,
+        duration: 1.45,
         easing: (t) => 1 - Math.pow(1 - t, 4),
       });
     } else {
@@ -181,13 +217,106 @@
   updateProgressAndChapter();
 
   /* --------------------------------------------------------------------------
-     4. GSAP Cinematic Choreography & Scroll-Triggered Storytelling
+     4. Lightweight Sparkle Burst FX & Floating Heart Toast
+     -------------------------------------------------------------------------- */
+  const fxLayer = document.getElementById('fxLayer');
+  const heartToast = document.getElementById('heartToast');
+  let toastTimeout = null;
+
+  const spawnSparkles = (x, y) => {
+    if (!fxLayer || prefersReducedMotion) return;
+
+    const count = isCompactViewport ? 7 : 11;
+    const distanceMin = isCompactViewport ? 24 : 32;
+    const distanceMax = isCompactViewport ? 56 : 78;
+
+    for (let i = 0; i < count; i += 1) {
+      const particle = document.createElement('span');
+      particle.className = 'sparkle-particle';
+      const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.45;
+      const dist = distanceMin + Math.random() * (distanceMax - distanceMin);
+      const tx = Math.cos(angle) * dist;
+      const ty = Math.sin(angle) * dist - 10;
+      const scale = 0.65 + Math.random() * 0.75;
+
+      particle.style.transform = `translate3d(${x}px, ${y}px, 0) scale(0.3)`;
+      particle.style.opacity = '1';
+      fxLayer.appendChild(particle);
+
+      if (typeof particle.animate === 'function') {
+        const anim = particle.animate(
+          [
+            {
+              transform: `translate3d(${x}px, ${y}px, 0) scale(0.3) rotate(0deg)`,
+              opacity: 1,
+            },
+            {
+              transform: `translate3d(${x + tx}px, ${y + ty}px, 0) scale(${scale}) rotate(95deg)`,
+              opacity: 0,
+            },
+          ],
+          {
+            duration: 620 + Math.random() * 180,
+            easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+            fill: 'forwards',
+          }
+        );
+        anim.onfinish = () => particle.remove();
+      } else {
+        window.setTimeout(() => particle.remove(), 650);
+      }
+    }
+  };
+
+  const showToast = (message) => {
+    if (!heartToast || !message) return;
+    heartToast.textContent = message;
+    heartToast.setAttribute('aria-hidden', 'false');
+    heartToast.classList.add('is-visible');
+
+    if (toastTimeout) window.clearTimeout(toastTimeout);
+    toastTimeout = window.setTimeout(() => {
+      heartToast.classList.remove('is-visible');
+      heartToast.setAttribute('aria-hidden', 'true');
+    }, 3200);
+  };
+
+  document.addEventListener('click', (event) => {
+    const sparkleTrigger = event.target.closest('[data-sparkle="true"]');
+    if (!sparkleTrigger) return;
+
+    let x = event.clientX;
+    let y = event.clientY;
+    if (!x && !y) {
+      const rect = sparkleTrigger.getBoundingClientRect();
+      x = rect.left + rect.width / 2;
+      y = rect.top + rect.height / 2;
+    }
+    spawnSparkles(x, y);
+  });
+
+  document.querySelectorAll('.interactive-heart-btn').forEach((heartBtn) => {
+    heartBtn.addEventListener('click', () => {
+      const rect = heartBtn.getBoundingClientRect();
+      spawnSparkles(rect.left + rect.width / 2, rect.top + rect.height / 2);
+      heartBtn.classList.add('is-popped');
+      showToast(heartBtn.dataset.heartNote || '');
+    });
+  });
+
+  /* --------------------------------------------------------------------------
+     5. GSAP Cinematic Choreography & Scroll-Triggered Storytelling
      -------------------------------------------------------------------------- */
   const setupAnimations = () => {
     if (!hasGSAP || prefersReducedMotion) {
       document.querySelectorAll('.animated-underline').forEach((el) => {
         el.style.transform = 'scaleX(1)';
       });
+      document.querySelectorAll('.animated-highlight').forEach((el) => {
+        el.style.setProperty('--hl-scale', '1');
+      });
+      const tlRail = document.getElementById('timelineProgressLine');
+      if (tlRail) tlRail.style.transform = 'scaleY(1)';
       return;
     }
 
@@ -195,7 +324,7 @@
     const ScrollTrigger = window.ScrollTrigger;
     const blurVars = (px) => (allowBlurEffects ? { filter: `blur(${px}px)`, clearProps: 'filter' } : {});
 
-    // 4a. Hero Character/Word Entrance
+    // 5a. Hero Entrance
     const heroHeading = document.getElementById('hero-heading');
     const heroTargets = splitElementText(heroHeading, isCompactViewport ? 'words' : 'chars');
 
@@ -204,7 +333,7 @@
       defaults: { ease: 'power3.out' },
     });
     heroTl
-      .from('.hero-eyebrow', { y: 12, opacity: 0, duration: isCompactViewport ? 0.55 : 0.7 })
+      .from('.hero-badge-row', { y: 12, opacity: 0, duration: isCompactViewport ? 0.55 : 0.7 })
       .from(
         heroTargets,
         {
@@ -219,24 +348,24 @@
       .from('.hero-subtext', { y: 16, opacity: 0, duration: isCompactViewport ? 0.65 : 0.85 }, '-=0.4')
       .from('.hero-actions', { y: 14, opacity: 0, duration: isCompactViewport ? 0.6 : 0.8 }, '-=0.48');
 
-    // 4b. Ambient Orbs Parallax (Desktop only for 60fps mobile touch scrolling)
+    // 5b. Ambient Orbs & Floating Watermarks Parallax (Desktop only)
     if (!isCompactViewport) {
-      document.querySelectorAll('[data-parallax]').forEach((orb) => {
-        const speed = parseFloat(orb.dataset.parallax || '0.12');
-        gsap.to(orb, {
+      document.querySelectorAll('[data-parallax]').forEach((el) => {
+        const speed = parseFloat(el.dataset.parallax || '0.12');
+        gsap.to(el, {
           yPercent: speed * 140,
           ease: 'none',
           scrollTrigger: {
-            trigger: document.body,
-            start: 'top top',
-            end: 'bottom bottom',
+            trigger: el.closest('section') || document.body,
+            start: 'top bottom',
+            end: 'bottom top',
             scrub: 1.2,
           },
         });
       });
     }
 
-    // 4c. Story Interlude: Word-by-Word + Animated Underline
+    // 5c. Story Interlude: Word-by-Word + Animated Highlight + Underline
     const storyLead = document.querySelector('.story-statement');
     const storyWords = splitElementText(storyLead, 'words');
     if (storyWords.length) {
@@ -254,6 +383,22 @@
         },
       });
     }
+
+    gsap.fromTo(
+      '.animated-highlight',
+      { '--hl-scale': 0 },
+      {
+        '--hl-scale': 1,
+        duration: 0.9,
+        delay: 0.25,
+        ease: 'power3.out',
+        scrollTrigger: {
+          trigger: '.story-interlude',
+          start: 'top 78%',
+          once: true,
+        },
+      }
+    );
 
     gsap.from('[data-blur-reveal]', {
       opacity: 0,
@@ -279,7 +424,39 @@
       },
     });
 
-    // 4d. Stationery Sheet Gentle Entrance
+    // 5d. Digital Envelope Section Entrance
+    const envelopeHeading = document.getElementById('envelope-heading');
+    const envelopeWords = splitElementText(envelopeHeading, 'words');
+    if (envelopeWords.length) {
+      gsap.from(envelopeWords, {
+        y: 18,
+        opacity: 0,
+        duration: 0.65,
+        stagger: 0.04,
+        ease: 'power3.out',
+        scrollTrigger: {
+          trigger: '.envelope-section',
+          start: 'top 82%',
+          once: true,
+        },
+      });
+    }
+
+    gsap.from('.envelope-card', {
+      y: 28,
+      opacity: 0,
+      scale: isCompactViewport ? 1 : 0.96,
+      duration: 0.8,
+      ease: 'power3.out',
+      clearProps: 'transform',
+      scrollTrigger: {
+        trigger: '.envelope-stage',
+        start: 'top 84%',
+        once: true,
+      },
+    });
+
+    // 5e. Stationery Sheet & Section 1 (Asymmetric Confession)
     gsap.from('.letter-sheet', {
       y: isCompactViewport ? 22 : 36,
       opacity: 0.72,
@@ -292,7 +469,6 @@
       },
     });
 
-    // 4e. Section 1 (Pengakuan): Title Reveal + Staggered Paragraphs
     const pengakuanTitle = document.getElementById('pengakuan-heading');
     const pengakuanTargets = splitElementText(
       pengakuanTitle,
@@ -313,6 +489,18 @@
       });
     }
 
+    gsap.from('.editorial-rule', {
+      scaleX: 0,
+      transformOrigin: 'left center',
+      duration: 0.8,
+      ease: 'power3.out',
+      scrollTrigger: {
+        trigger: '.section-confession',
+        start: 'top 76%',
+        once: true,
+      },
+    });
+
     gsap.from('.section-confession .stagger-paragraph', {
       y: isCompactViewport ? 16 : 24,
       opacity: 0,
@@ -327,19 +515,31 @@
       },
     });
 
-    // 4f. Section 2 (Penyesalan): Luminous Word-by-Word Quote + Desktop Parallax Float
+    // 5f. Section 2 (Full-Screen Atmospheric Quote)
+    gsap.from('.quote-mark-svg', {
+      y: 12,
+      opacity: 0,
+      duration: 0.7,
+      ease: 'power3.out',
+      scrollTrigger: {
+        trigger: '.section-validation',
+        start: 'top 78%',
+        once: true,
+      },
+    });
+
     const quoteEl = document.querySelector('.pull-quote');
     const quoteWords = splitElementText(quoteEl, 'words');
     if (quoteWords.length) {
       gsap.from(quoteWords, {
-        opacity: 0.14,
+        opacity: 0.16,
         y: isCompactViewport ? 10 : 14,
         duration: isCompactViewport ? 0.55 : 0.7,
         stagger: isCompactViewport ? 0.028 : 0.04,
         ease: 'power2.out',
         scrollTrigger: {
           trigger: '.section-validation',
-          start: 'top 80%',
+          start: 'top 78%',
           once: true,
         },
       });
@@ -365,25 +565,68 @@
       duration: isCompactViewport ? 0.7 : 0.95,
       ease: 'power3.out',
       scrollTrigger: {
-        trigger: '.section-validation .prose',
+        trigger: '.validation-card',
         start: 'top 85%',
         once: true,
       },
     });
 
-    // 4g. Section 3 (Langkah Nyata): Word Reveal + Animated Underline + Staggered Card Cascade
+    // 5g. Interactive Reflection Timeline
+    const timelineHeading = document.getElementById('timeline-heading');
+    const timelineWords = splitElementText(timelineHeading, 'words');
+    if (timelineWords.length) {
+      gsap.from(timelineWords, {
+        y: 18,
+        opacity: 0,
+        duration: 0.65,
+        stagger: 0.04,
+        ease: 'power3.out',
+        scrollTrigger: {
+          trigger: '.timeline-section',
+          start: 'top 80%',
+          once: true,
+        },
+      });
+    }
+
+    gsap.to('#timelineProgressLine', {
+      scaleY: 1,
+      duration: 1.15,
+      ease: 'power2.out',
+      scrollTrigger: {
+        trigger: '.timeline-track-wrap',
+        start: 'top 78%',
+        once: true,
+      },
+    });
+
+    gsap.from('.timeline-item', {
+      x: isCompactViewport ? 0 : 18,
+      y: 18,
+      opacity: 0,
+      duration: 0.68,
+      stagger: 0.14,
+      ease: 'power3.out',
+      scrollTrigger: {
+        trigger: '.timeline-items',
+        start: 'top 82%',
+        once: true,
+      },
+    });
+
+    // 5h. Section 3 (Layered Commitment Cards)
     const langkahTitle = document.getElementById('langkah-heading');
     const langkahWords = splitElementText(langkahTitle, 'words');
     if (langkahWords.length) {
       gsap.from(langkahWords, {
-        y: 22,
+        y: 20,
         opacity: 0,
-        duration: 0.75,
-        stagger: 0.055,
+        duration: 0.7,
+        stagger: 0.05,
         ease: 'power3.out',
         scrollTrigger: {
           trigger: '.section-commitments',
-          start: 'top 76%',
+          start: 'top 78%',
           once: true,
         },
       });
@@ -394,11 +637,11 @@
       { '--line-scale': 0 },
       {
         '--line-scale': 1,
-        duration: 0.95,
+        duration: 0.9,
         ease: 'power3.out',
         scrollTrigger: {
           trigger: '.section-commitments',
-          start: 'top 74%',
+          start: 'top 76%',
           once: true,
         },
       }
@@ -432,7 +675,7 @@
       },
     });
 
-    // 4h. Secret Section Prompt Reveal
+    // 5i. Secret & Surprise Section
     const secretHeading = document.getElementById('secret-heading');
     const secretWords = splitElementText(secretHeading, 'words');
     if (secretWords.length) {
@@ -462,7 +705,7 @@
       },
     });
 
-    // 4i. Section 4 (Kesempatan & Ruang): Title Reveal + Closing Actions
+    // 5j. Section 4 (Closing Card)
     const penutupTitle = document.getElementById('penutup-heading');
     const penutupTargets = splitElementText(
       penutupTitle,
@@ -496,7 +739,7 @@
       },
     });
 
-    // 4j. Emotional Final Climax Section
+    // 5k. Emotional Final Climax Section
     const finalHeading = document.getElementById('final-heading');
     const finalWords = splitElementText(finalHeading, 'words');
     if (finalWords.length) {
@@ -518,24 +761,24 @@
     gsap.from('.final-glow', {
       scale: 0.75,
       opacity: 0,
-      duration: 1.6,
+      duration: 1.4,
       ease: 'power2.out',
       scrollTrigger: {
         trigger: '.final-climax',
-        start: 'top 75%',
+        start: 'top 78%',
         once: true,
       },
     });
 
     gsap.from('.final-action-wrap', {
-      y: 20,
+      y: 18,
       opacity: 0,
-      duration: 0.9,
-      delay: 0.25,
+      duration: 0.85,
+      delay: 0.2,
       ease: 'power3.out',
       scrollTrigger: {
         trigger: '.final-climax',
-        start: 'top 70%',
+        start: 'top 74%',
         once: true,
       },
     });
@@ -546,7 +789,7 @@
   setupAnimations();
 
   /* --------------------------------------------------------------------------
-     5. Hero "Open My Letter" Cinematic Transition & Scroll Anchor Handling
+     6. Hero "Open My Letter" Cinematic Transition & Scroll Anchor Handling
      -------------------------------------------------------------------------- */
   const openLetterBtn = document.getElementById('openLetterBtn');
   const openingVeil = document.getElementById('openingVeil');
@@ -559,11 +802,11 @@
 
       if (hasGSAP && openingVeil && !prefersReducedMotion) {
         const tl = window.gsap.timeline();
-        tl.to(openingVeil, { opacity: 0.75, duration: 0.32, ease: 'power2.out' })
-          .add(() => smoothScrollTo('#pengakuan', -30))
-          .to(openingVeil, { opacity: 0, duration: 0.75, ease: 'power2.inOut' });
+        tl.to(openingVeil, { opacity: 0.75, duration: 0.3, ease: 'power2.out' })
+          .add(() => smoothScrollTo('#amplop-digital', -24))
+          .to(openingVeil, { opacity: 0, duration: 0.7, ease: 'power2.inOut' });
       } else {
-        smoothScrollTo('#pengakuan', -30);
+        smoothScrollTo('#amplop-digital', -24);
       }
     });
   }
@@ -573,13 +816,78 @@
       const target = link.getAttribute('data-scroll-to');
       if (target) {
         event.preventDefault();
-        smoothScrollTo(target, -30);
+        smoothScrollTo(target, -24);
       }
     });
   });
 
   /* --------------------------------------------------------------------------
-     6. Interactive Secret Message ("There's Something I Want You To Know")
+     7. Interactive Digital Envelope (#amplop-digital)
+     -------------------------------------------------------------------------- */
+  const envelopeCard = document.getElementById('envelopeCard');
+  const openEnvelopeBtn = document.getElementById('openEnvelopeBtn');
+  const envelopeLetterPreview = document.getElementById('envelopeLetterPreview');
+  const waxSealHint = document.getElementById('waxSealHint');
+
+  const setEnvelopeState = (open) => {
+    if (!envelopeCard || !openEnvelopeBtn || !envelopeLetterPreview) return;
+    envelopeCard.setAttribute('data-open', String(open));
+    openEnvelopeBtn.setAttribute('aria-expanded', String(open));
+    envelopeLetterPreview.setAttribute('aria-hidden', String(!open));
+    if (waxSealHint) {
+      waxSealHint.textContent = open ? 'Tutup Amplop' : 'Buka Amplop';
+    }
+    if (hasGSAP && window.ScrollTrigger) {
+      window.setTimeout(() => window.ScrollTrigger.refresh(), 650);
+    }
+  };
+
+  if (openEnvelopeBtn && envelopeCard) {
+    openEnvelopeBtn.addEventListener('click', (event) => {
+      event.stopPropagation();
+      const isOpen = envelopeCard.getAttribute('data-open') === 'true';
+      setEnvelopeState(!isOpen);
+    });
+
+    envelopeCard.addEventListener('click', (event) => {
+      if (event.target.closest('a, button')) return;
+      const isOpen = envelopeCard.getAttribute('data-open') === 'true';
+      if (!isOpen) {
+        const rect = envelopeCard.getBoundingClientRect();
+        spawnSparkles(rect.left + rect.width / 2, rect.top + rect.height / 2);
+        setEnvelopeState(true);
+      }
+    });
+  }
+
+  /* --------------------------------------------------------------------------
+     8. Interactive Reflection Timeline
+     -------------------------------------------------------------------------- */
+  const timelineItems = Array.from(document.querySelectorAll('.timeline-item'));
+  timelineItems.forEach((item) => {
+    const btn = item.querySelector('.timeline-node');
+    if (!btn) return;
+
+    btn.addEventListener('click', () => {
+      const alreadyActive = item.classList.contains('is-active');
+      timelineItems.forEach((other) => {
+        const otherBtn = other.querySelector('.timeline-node');
+        other.classList.remove('is-active');
+        if (otherBtn) otherBtn.setAttribute('aria-expanded', 'false');
+      });
+
+      const nextActive = !alreadyActive;
+      item.classList.toggle('is-active', nextActive);
+      btn.setAttribute('aria-expanded', String(nextActive));
+
+      if (hasGSAP && window.ScrollTrigger) {
+        window.setTimeout(() => window.ScrollTrigger.refresh(), 420);
+      }
+    });
+  });
+
+  /* --------------------------------------------------------------------------
+     9. Interactive Secret Message & Surprise Button
      -------------------------------------------------------------------------- */
   const secretToggleBtn = document.getElementById('secretToggleBtn');
   const secretCloseBtn = document.getElementById('secretCloseBtn');
@@ -612,8 +920,36 @@
     });
   }
 
+  const surpriseBtn = document.getElementById('surpriseBtn');
+  const surpriseBox = document.getElementById('surpriseBox');
+  const surpriseMessage = document.getElementById('surpriseMessage');
+  const surpriseDots = Array.from(document.querySelectorAll('#surpriseDots .s-dot'));
+  const SURPRISE_NOTES = [
+    'Kamu selalu pantas didengarkan dengan sabar, dijaga perasaannya, dan dicintai tanpa rasa cemas.',
+    'Aku tidak akan lari saat keadaan sulit—aku mau belajar berdiri lebih tenang di sisimu.',
+    'Terima kasih sudah hadir dan mengajarkanku arti menghargai hati seseorang dengan lebih dewasa.',
+  ];
+  let surpriseIdx = -1;
+
+  if (surpriseBtn && surpriseBox && surpriseMessage) {
+    surpriseBtn.addEventListener('click', () => {
+      surpriseIdx = (surpriseIdx + 1) % SURPRISE_NOTES.length;
+      surpriseMessage.textContent = SURPRISE_NOTES[surpriseIdx];
+      surpriseBox.classList.add('is-open');
+      surpriseBox.setAttribute('aria-hidden', 'false');
+
+      surpriseDots.forEach((dot, idx) => {
+        dot.classList.toggle('is-active', idx === surpriseIdx);
+      });
+
+      if (hasGSAP && window.ScrollTrigger) {
+        window.setTimeout(() => window.ScrollTrigger.refresh(), 450);
+      }
+    });
+  }
+
   /* --------------------------------------------------------------------------
-     7. Preserved "Aku masih butuh waktu dulu" Expandable Note
+     10. Preserved "Aku masih butuh waktu dulu" & Final Climax Actions
      -------------------------------------------------------------------------- */
   const needTimeBtn = document.getElementById('needTimeBtn');
   const needTimeNote = document.getElementById('needTimeNote');
@@ -633,11 +969,9 @@
     });
   }
 
-  /* --------------------------------------------------------------------------
-     8. Final Climax "One Last Message" Interactive Toggle
-     -------------------------------------------------------------------------- */
   const lastMessageBtn = document.getElementById('lastMessageBtn');
   const lastMessagePanel = document.getElementById('lastMessagePanel');
+  const acknowledgeBtn = document.getElementById('acknowledgeBtn');
 
   if (lastMessageBtn && lastMessagePanel) {
     lastMessageBtn.addEventListener('click', () => {
@@ -650,10 +984,20 @@
     });
   }
 
+  if (acknowledgeBtn) {
+    acknowledgeBtn.addEventListener('click', () => {
+      const confirmed = acknowledgeBtn.classList.toggle('is-confirmed');
+      acknowledgeBtn.textContent = confirmed
+        ? 'Terima kasih sudah membaca dengan tenang ♡'
+        : 'Tandai sudah dibaca dengan tenang ♡';
+      if (confirmed) {
+        showToast('Terima kasih sudah meluangkan waktu untuk membaca semuanya.');
+      }
+    });
+  }
+
   /* --------------------------------------------------------------------------
-     9. Ambient Song Toggle: "Hannah Montana — Rex Orange County"
-        Checks assets/hannah-montana.mp3 (or .m4a / assets/ambient.mp3)
-        Supports smooth fade-in and automatic snippet looping
+     11. Ambient Song Toggle & First-Touch/Scroll Autoplay
      -------------------------------------------------------------------------- */
   const audioToggle = document.getElementById('audioToggle');
   const audioLabel = document.getElementById('audioLabel');
@@ -663,7 +1007,7 @@
     'assets/ambient.mp3',
   ];
   const TARGET_VOLUME = 0.25;
-  const CLIP_MAX_DURATION = 45; // Loop gently if a full track (>45s) is placed
+  const CLIP_MAX_DURATION = 45;
 
   let ambientAudio = null;
   let loadedSrc = '';
@@ -840,7 +1184,7 @@
   armAutoPlayOnInteraction();
 
   /* --------------------------------------------------------------------------
-     10. Subtle Floating Particles Canvas
+     12. Subtle Floating Particles Canvas (Mobile Optimized)
      -------------------------------------------------------------------------- */
   const particleCanvas = document.getElementById('ambientParticles');
   if (particleCanvas && !prefersReducedMotion) {
@@ -861,8 +1205,8 @@
           r: 1 + Math.random() * 2.2,
           vx: (Math.random() - 0.5) * 0.18,
           vy: -0.12 - Math.random() * 0.25,
-          alpha: 0.15 + Math.random() * 0.35,
-          rose: Math.random() > 0.35,
+          alpha: 0.16 + Math.random() * 0.36,
+          roseGold: Math.random() > 0.45,
         }));
       };
 
@@ -898,9 +1242,9 @@
 
           ctx.beginPath();
           ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
-          ctx.fillStyle = p.rose
-            ? `rgba(196, 125, 142, ${p.alpha})`
-            : `rgba(255, 250, 245, ${p.alpha + 0.15})`;
+          ctx.fillStyle = p.roseGold
+            ? `rgba(217, 160, 142, ${p.alpha + 0.08})`
+            : `rgba(196, 125, 142, ${p.alpha})`;
           ctx.fill();
         }
 
@@ -939,7 +1283,7 @@
   }
 
   /* --------------------------------------------------------------------------
-     11. Custom Editorial Cursor (Desktop Fine Pointer)
+     13. Custom Editorial Cursor (Desktop Fine Pointer)
      -------------------------------------------------------------------------- */
   const customCursor = document.getElementById('customCursor');
   if (customCursor && hasFinePointer && !prefersReducedMotion) {
@@ -988,7 +1332,7 @@
   }
 
   /* --------------------------------------------------------------------------
-     12. Initial Luxury Preloader Controller
+     14. Initial Luxury Preloader Controller
      -------------------------------------------------------------------------- */
   const initPreloader = () => {
     const inlineState = window.__preloaderState;
@@ -1010,9 +1354,10 @@
     const percentEl = document.getElementById('preloaderPercent');
     const statusEl = document.getElementById('preloaderStatus');
 
-    let currentPercent = inlineState && Number.isFinite(inlineState.percent)
-      ? Math.max(0, Math.min(85, inlineState.percent))
-      : 0;
+    let currentPercent =
+      inlineState && Number.isFinite(inlineState.percent)
+        ? Math.max(0, Math.min(85, inlineState.percent))
+        : 0;
     let isFinishing = false;
     let progressRafId = null;
 
@@ -1044,7 +1389,6 @@
 
     const tickLoadingProgress = () => {
       if (isFinishing) return;
-      // Ease gradually toward 88% while fonts, scripts, and layout settle
       const target = 88;
       currentPercent += (target - currentPercent) * 0.055 + 0.18;
       if (currentPercent > target) currentPercent = target;
