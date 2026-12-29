@@ -57,6 +57,7 @@ html {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
+  overflow-x: hidden;
   overflow-x: clip;
 }
 
@@ -71,14 +72,22 @@ html.lenis body {
 
 body {
   margin: 0;
+  min-height: 100vh;
   min-height: 100svh;
   background-color: var(--ivory);
   color: var(--text-primary);
   font-family: var(--font-sans);
   font-weight: 400;
   line-height: 1.78;
+  overflow-x: hidden;
   overflow-x: clip;
   position: relative;
+}
+
+button,
+a {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
 }
 
 ::selection {
@@ -91,6 +100,7 @@ body {
    ========================================================================== */
 body.is-loading {
   overflow: hidden;
+  height: 100vh;
   height: 100svh;
 }
 
@@ -715,7 +725,7 @@ body.is-secret-active .secret-mood-veil {
 .heart-toast {
   position: fixed;
   left: 50%;
-  bottom: 1.5rem;
+  bottom: calc(1.35rem + env(safe-area-inset-bottom, 0px));
   z-index: 420;
   transform: translate3d(-50%, 16px, 0);
   max-width: min(88vw, 360px);
@@ -891,7 +901,8 @@ body.is-secret-active .secret-mood-veil {
   top: 0;
   left: 0;
   right: 0;
-  height: var(--header-height);
+  height: calc(var(--header-height) + env(safe-area-inset-top, 0px));
+  padding-top: env(safe-area-inset-top, 0px);
   z-index: 200;
   background-color: rgba(253, 248, 245, 0.76);
   backdrop-filter: blur(14px);
@@ -1057,10 +1068,11 @@ body.is-secret-active .secret-mood-veil {
    ========================================================================== */
 .hero {
   position: relative;
+  min-height: 100vh;
   min-height: 100svh;
   display: flex;
   align-items: center;
-  padding: calc(var(--header-height) + 3rem) 1.5rem 4.5rem;
+  padding: calc(var(--header-height) + env(safe-area-inset-top, 0px) + 3rem) 1.5rem 4.5rem;
   overflow: hidden;
 }
 
@@ -1472,11 +1484,17 @@ body.is-secret-active .secret-mood-veil {
 }
 
 .envelope-card[data-open="true"] .envelope-letter-preview {
-  transform: translate3d(0, -130px, 0);
+  transform: translate3d(0, -112px, 0);
   opacity: 1;
   pointer-events: auto;
   z-index: 5;
   padding-bottom: 1.75rem;
+}
+
+@media (min-width: 640px) {
+  .envelope-card[data-open="true"] .envelope-letter-preview {
+    transform: translate3d(0, -130px, 0);
+  }
 }
 
 .envelope-letter-tag {
@@ -1546,6 +1564,11 @@ body.is-secret-active .secret-mood-veil {
   font-size: 1.15rem;
   color: var(--burgundy-rich);
   letter-spacing: 0.03em;
+  transition: opacity 0.35s ease;
+}
+
+.envelope-card[data-open="true"] .envelope-to-label {
+  opacity: 0;
 }
 
 .envelope-flap {
@@ -1600,7 +1623,7 @@ body.is-secret-active .secret-mood-veil {
 }
 
 .envelope-card[data-open="true"] .wax-seal-btn {
-  transform: translate(-50%, 62px) scale(0.86);
+  transform: translate(-50%, 44px) scale(0.84);
 }
 
 .wax-seal-ring {
@@ -1800,6 +1823,7 @@ body.is-secret-active .secret-mood-veil {
    ========================================================================== */
 .fullscreen-quote-section {
   position: relative;
+  min-height: 88vh;
   min-height: 88svh;
   display: flex;
   align-items: center;
@@ -2526,6 +2550,7 @@ body.is-secret-active .secret-mood-veil {
    ========================================================================== */
 .final-climax {
   position: relative;
+  min-height: 100vh;
   min-height: 100svh;
   display: flex;
   align-items: center;
@@ -2666,7 +2691,7 @@ body.is-secret-active .secret-mood-veil {
   z-index: 2;
   background-color: var(--burgundy-dark);
   border-top: 1px solid rgba(236, 201, 188, 0.16);
-  padding: 2.5rem 1.5rem 3.5rem;
+  padding: 2.5rem 1.5rem calc(3.25rem + env(safe-area-inset-bottom, 0px));
   text-align: center;
 }
 
@@ -2733,29 +2758,44 @@ body.is-secret-active .secret-mood-veil {
   }
 
   .interactive-heart-btn {
-    width: 40px;
-    height: 40px;
-    padding: 8px;
+    width: 44px;
+    height: 44px;
+    padding: 9px;
   }
 
   .iheart-1 {
-    top: 14%;
-    right: 0.45rem;
+    top: calc(var(--header-height) + env(safe-area-inset-top, 0px) + 0.6rem);
+    right: 0.65rem;
   }
 
-  .iheart-2 {
-    top: 44%;
-    left: 0.35rem;
-  }
-
+  .iheart-2,
   .iheart-3 {
-    bottom: 26%;
-    right: 0.45rem;
+    display: none;
   }
 
   .iheart-4 {
-    bottom: 10%;
-    left: 0.35rem;
+    bottom: calc(0.95rem + env(safe-area-inset-bottom, 0px));
+    right: 0.65rem;
+    left: auto;
+  }
+}
+
+@media (hover: none) {
+  .commitment-card:hover,
+  .btn-cinematic:hover,
+  .btn-primary:hover,
+  .btn-secret:hover,
+  .btn-surprise:hover,
+  .btn-final:hover,
+  .audio-toggle:hover,
+  .scroll-cta:hover,
+  .envelope-continue-link:hover,
+  .btn-acknowledge:hover {
+    transform: none;
+  }
+
+  .commitment-card:hover .card-layer-back {
+    transform: none;
   }
 }
 

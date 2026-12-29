@@ -1047,6 +1047,8 @@
     ambientAudio = new Audio();
     ambientAudio.loop = true;
     ambientAudio.preload = 'metadata';
+    ambientAudio.playsInline = true;
+    ambientAudio.setAttribute('playsinline', '');
     ambientAudio.addEventListener('timeupdate', () => {
       if (
         ambientAudio &&
